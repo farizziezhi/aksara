@@ -49,6 +49,9 @@ export async function searchOpenAlex(
   const email = process.env.UNPAYWALL_EMAIL;
   if (email) url.searchParams.set("mailto", email);
 
+  const apiKey = process.env.OPENALEX_API_KEY;
+  if (apiKey) url.searchParams.set("api_key", apiKey);
+
   const filters: string[] = [];
   if (options.countryCode) {
     filters.push(`institutions.country_code:${options.countryCode.toLowerCase()}`);
@@ -72,6 +75,9 @@ export async function fetchOpenAlexById(arxivId: string): Promise<PaperResult[]>
   url.searchParams.set("per-page", "5");
   const email = process.env.UNPAYWALL_EMAIL;
   if (email) url.searchParams.set("mailto", email);
+  
+  const apiKey = process.env.OPENALEX_API_KEY;
+  if (apiKey) url.searchParams.set("api_key", apiKey);
 
   const data = await fetchJson<OpenAlexResponse>(url.toString(), {
     source: SOURCE,
