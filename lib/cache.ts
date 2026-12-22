@@ -39,6 +39,48 @@ export async function saveToCache(
   const now = new Date();
   const expiresAt = new Date(now.getTime() + CACHE_TTL_MS);
 
+  // Upsert papers in parallel chunks, OUTSIDE the interactive transaction.
+  // Sequential upserts inside one transaction exceeded even a 30s timeout
+  // (52-92 papers, each with nested authors, against remote Turso), so the
+  // transaction rolled back and the cache never stored anything.
+  const uniqueResults = [...new Map(results.map((r) => [r.id, r])).values()];
+  const CHUNK = 10;
+  for (let i = 0; i < uniqueResults.length; i += CHUNK) {
+    await Promise.all(
+      uniqueResults.slice(i, i + CHUNK).map((r) =>
+        prisma.paper.upsert({
+          where: { id: r.id },
+          create: {
+            id: r.id,
+            title: r.title,
+            abstract: r.abstract,
+            year: r.year,
+            doi: r.doi,
+            pdf_url: r.pdf_url,
+            source: r.source,
+            citation_count: r.citation_count,
+            is_open_access: r.is_open_access,
+            authors: {
+              create: r.authors.map((name) => ({ name })),
+            },
+          },
+          update: {
+            title: r.title,
+            abstract: r.abstract,
+            year: r.year,
+            doi: r.doi,
+            pdf_url: r.pdf_url,
+            source: r.source,
+            citation_count: r.citation_count,
+            is_open_access: r.is_open_access,
+          },
+        }),
+      ),
+    );
+  }
+
+  // Only the query row + rank rows stay in the transaction: a few queries,
+  // comfortably inside the timeout.
   await prisma.$transaction(async (tx) => {
     const existing = await tx.cachedQuery.findUnique({
       where: { query_hash: queryHash },
@@ -49,48 +91,18 @@ export async function saveToCache(
       await tx.cachedQuery.delete({ where: { id: existing.id } });
     }
 
-    for (const r of results) {
-      await tx.paper.upsert({
-        where: { id: r.id },
-        create: {
-          id: r.id,
-          title: r.title,
-          abstract: r.abstract,
-          year: r.year,
-          doi: r.doi,
-          pdf_url: r.pdf_url,
-          source: r.source,
-          citation_count: r.citation_count,
-          is_open_access: r.is_open_access,
-          authors: {
-            create: r.authors.map((name) => ({ name })),
-          },
-        },
-        update: {
-          title: r.title,
-          abstract: r.abstract,
-          year: r.year,
-          doi: r.doi,
-          pdf_url: r.pdf_url,
-          source: r.source,
-          citation_count: r.citation_count,
-          is_open_access: r.is_open_access,
-        },
-      });
-    }
-
     const created = await tx.cachedQuery.create({
       data: {
         query_hash: queryHash,
         query_raw: queryRaw,
-        result_count: results.length,
+        result_count: uniqueResults.length,
         expires_at: expiresAt,
       },
     });
 
-    if (results.length) {
+    if (uniqueResults.length) {
       await tx.cachedQueryResult.createMany({
-        data: results.map((r, i) => ({
+        data: uniqueResults.map((r, i) => ({
           query_id: created.id,
           paper_id: r.id,
           rank: i,
