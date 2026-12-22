@@ -97,7 +97,7 @@ export async function saveToCache(
         })),
       });
     }
-  });
+  }, { timeout: 30000, maxWait: 10000 });
 }
 
 export async function pruneExpiredCache(): Promise<number> {
