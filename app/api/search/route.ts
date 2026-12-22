@@ -184,7 +184,7 @@ async function handle(req: NextRequest) {
       );
     }
 
-    saveToCache(hash, q, papers).catch((err) => {
+    await saveToCache(hash, q, papers).catch((err) => {
       console.error("[cache] save failed:", err);
     });
   }
